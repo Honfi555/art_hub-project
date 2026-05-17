@@ -1,0 +1,97 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: art_hub-postgres
+    environment:
+      POSTGRES_DB: art_hub
+      POSTGRES_USER: honfi
+      POSTGRES_PASSWORD: art_hub_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U honfi -d art_hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: art_hub-redis
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./art_hub-backend
+      dockerfile: Dockerfile
+    container_name: art_hub-backend
+    environment:
+      SECRET_KEY: "A86B4314-DF55-8A73-AD97-E8ADB9EDE1F0"
+      ALGORITHM: "HS256"
+      POSTGRES_SOURCE: "postgresql://honfi:art_hub_password@postgres:5432/art_hub"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      REDIS_DB: "0"
+      REDIS_PASSWORD: ""
+      REDIS_USER: ""
+      IMAGE_BASE_URL: "http://localhost:8089"
+    ports:
+      - "8087:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  image-service:
+    build:
+      context: ./art_hub-image_service
+      dockerfile: Dockerfile
+    container_name: art_hub-image-service
+    environment:
+      SECRET_KEY: "A86B4314-DF55-8A73-AD97-E8ADB9EDE1F0"
+      ALGORITHM: "HS256"
+      POSTGRES_SOURCE: "postgresql://honfi:art_hub_password@postgres:5432/art_hub"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      REDIS_DB: "0"
+      REDIS_PASSWORD: ""
+      REDIS_USER: ""
+    ports:
+      - "8089:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./art_hub-frontend
+      dockerfile: Dockerfile
+    container_name: art_hub-frontend
+    ports:
+      - "8088:80"
+    depends_on:
+      - backend
+      - image-service
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
